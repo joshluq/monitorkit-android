@@ -2,11 +2,14 @@ package es.joshluq.monitorkit.data.datasource
 
 import es.joshluq.monitorkit.data.provider.MonitorProvider
 import es.joshluq.monitorkit.domain.model.MonitorEvent
+import es.joshluq.monitorkit.domain.model.NetworkTraceStart
+import es.joshluq.monitorkit.domain.model.NetworkTraceStop
 import es.joshluq.monitorkit.domain.model.PerformanceMetric
+import es.joshluq.monitorkit.domain.model.ProviderDispatchMode
 
 /**
  * Data source interface for monitoring operations.
- * It abstracts how events and metrics are dispatched to the providers.
+ * It abstracts how events, traces, and metrics are dispatched to the providers.
  */
 internal interface MonitorDataSource {
     /**
@@ -28,11 +31,12 @@ internal interface MonitorDataSource {
     )
 
     /**
-     * Dispatches a performance metric.
+     * Dispatches a performance metric according to [dispatchMode].
      */
     suspend fun trackMetric(
         metric: PerformanceMetric,
         providerKey: String? = null,
+        dispatchMode: ProviderDispatchMode = ProviderDispatchMode.ALL,
     )
 
     /**
@@ -69,28 +73,55 @@ internal interface MonitorDataSource {
     )
 
     /**
-     * Dispatches a start trace operation to providers.
+     * Dispatches a start trace operation to providers matching [dispatchMode].
      */
     suspend fun startTrace(
         traceKey: String,
         properties: Map<String, Any>?,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode = ProviderDispatchMode.ALL,
     )
 
     /**
-     * Dispatches a stop trace operation to providers.
+     * Dispatches a stop trace operation to providers matching [dispatchMode].
      */
     suspend fun stopTrace(
         traceKey: String,
         properties: Map<String, Any>?,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode = ProviderDispatchMode.ALL,
     )
 
     /**
-     * Dispatches a cancel trace operation to providers.
+     * Dispatches a cancel trace operation to providers matching [dispatchMode].
      */
     suspend fun cancelTrace(
         traceKey: String,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode = ProviderDispatchMode.ALL,
+    )
+
+    /**
+     * Dispatches a live network trace start event exclusively to live-span providers.
+     */
+    suspend fun startNetworkTrace(
+        trace: NetworkTraceStart,
+        providerKey: String? = null,
+    )
+
+    /**
+     * Dispatches a live network trace stop event exclusively to live-span providers.
+     */
+    suspend fun stopNetworkTrace(
+        trace: NetworkTraceStop,
+        providerKey: String? = null,
+    )
+
+    /**
+     * Dispatches a live network trace cancellation exclusively to live-span providers.
+     */
+    suspend fun cancelNetworkTrace(
+        requestId: String,
+        providerKey: String? = null,
     )
 }

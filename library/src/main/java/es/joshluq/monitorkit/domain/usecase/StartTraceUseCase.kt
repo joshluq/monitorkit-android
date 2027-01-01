@@ -3,12 +3,14 @@ package es.joshluq.monitorkit.domain.usecase
 import es.joshluq.foundationkit.usecase.NoneOutput
 import es.joshluq.foundationkit.usecase.UseCase
 import es.joshluq.foundationkit.usecase.UseCaseInput
+import es.joshluq.monitorkit.domain.model.ProviderDispatchMode
 import es.joshluq.monitorkit.domain.repository.MonitorRepository
 
 internal data class StartTraceInput(
     val traceKey: String,
     val properties: Map<String, Any>? = null,
     val providerKey: String? = null,
+    val dispatchMode: ProviderDispatchMode = ProviderDispatchMode.ALL,
 ) : UseCaseInput
 
 internal class StartTraceUseCase(
@@ -16,7 +18,12 @@ internal class StartTraceUseCase(
 ) : UseCase<StartTraceInput, NoneOutput> {
     override suspend fun invoke(input: StartTraceInput): Result<NoneOutput> =
         runCatching {
-            repository.startTrace(input.traceKey, input.properties, input.providerKey)
+            repository.startTrace(
+                traceKey = input.traceKey,
+                properties = input.properties,
+                providerKey = input.providerKey,
+                dispatchMode = input.dispatchMode,
+            )
             NoneOutput
         }
 }

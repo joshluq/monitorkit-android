@@ -2,7 +2,10 @@ package es.joshluq.monitorkit.data.datasource
 
 import es.joshluq.monitorkit.data.provider.MonitorProvider
 import es.joshluq.monitorkit.domain.model.MonitorEvent
+import es.joshluq.monitorkit.domain.model.NetworkTraceStart
+import es.joshluq.monitorkit.domain.model.NetworkTraceStop
 import es.joshluq.monitorkit.domain.model.PerformanceMetric
+import es.joshluq.monitorkit.domain.model.ProviderDispatchMode
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -31,8 +34,9 @@ internal class MonitorDataSourceImpl : MonitorDataSource {
     override suspend fun trackMetric(
         metric: PerformanceMetric,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        forEachProvider(providerKey) { it.trackMetric(metric) }
+        forEachProvider(providerKey, dispatchMode) { it.trackMetric(metric) }
     }
 
     override fun setAttribute(
@@ -68,43 +72,79 @@ internal class MonitorDataSourceImpl : MonitorDataSource {
         traceKey: String,
         properties: Map<String, Any>?,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        forEachProvider(providerKey) { it.startTrace(traceKey, properties) }
+        forEachProvider(providerKey, dispatchMode) { it.startTrace(traceKey, properties) }
     }
 
     override suspend fun stopTrace(
         traceKey: String,
         properties: Map<String, Any>?,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        forEachProvider(providerKey) { it.stopTrace(traceKey, properties) }
+        forEachProvider(providerKey, dispatchMode) { it.stopTrace(traceKey, properties) }
     }
 
     override suspend fun cancelTrace(
         traceKey: String,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        forEachProvider(providerKey) { it.cancelTrace(traceKey) }
+        forEachProvider(providerKey, dispatchMode) { it.cancelTrace(traceKey) }
+    }
+
+    override suspend fun startNetworkTrace(
+        trace: NetworkTraceStart,
+        providerKey: String?,
+    ) {
+        forEachProvider(providerKey, ProviderDispatchMode.LIVE_SPANS_ONLY) {
+            it.startNetworkTrace(trace)
+        }
+    }
+
+    override suspend fun stopNetworkTrace(
+        trace: NetworkTraceStop,
+        providerKey: String?,
+    ) {
+        forEachProvider(providerKey, ProviderDispatchMode.LIVE_SPANS_ONLY) {
+            it.stopNetworkTrace(trace)
+        }
+    }
+
+    override suspend fun cancelNetworkTrace(
+        requestId: String,
+        providerKey: String?,
+    ) {
+        forEachProvider(providerKey, ProviderDispatchMode.LIVE_SPANS_ONLY) {
+            it.cancelNetworkTrace(requestId)
+        }
     }
 
     /**
-     * Iterates over providers matching the key, or all providers if key is null.
-     * Inline to avoid lambda allocation and allow direct iteration.
+     * Iterates over providers matching [key] (or all when `null`) and [dispatchMode].
+     * Inline to avoid lambda allocation and allow suspend calls inside the block.
      */
     private inline fun forEachProvider(
         key: String?,
+        dispatchMode: ProviderDispatchMode = ProviderDispatchMode.ALL,
         action: (MonitorProvider) -> Unit,
     ) {
-        if (key != null) {
-            for (provider in providers) {
-                if (provider.key == key) {
-                    action(provider)
-                }
-            }
-        } else {
-            for (provider in providers) {
+        for (provider in providers) {
+            val matchesKey = key == null || provider.key == key
+            if (matchesKey && matchesDispatchMode(provider, dispatchMode)) {
                 action(provider)
             }
         }
     }
+
+    private fun matchesDispatchMode(
+        provider: MonitorProvider,
+        dispatchMode: ProviderDispatchMode,
+    ): Boolean =
+        when (dispatchMode) {
+            ProviderDispatchMode.ALL -> true
+            ProviderDispatchMode.LIVE_SPANS_ONLY -> provider.supportsLiveSpans
+            ProviderDispatchMode.POST_HOC_ONLY -> !provider.supportsLiveSpans
+        }
 }

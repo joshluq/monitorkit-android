@@ -1,0 +1,39 @@
+{
+  "handoff_id": "HANDOFF-DEV-QA-FEAT-150",
+  "schema_version": "1.0.0",
+  "timestamp": "2027-01-01T22:10:00Z",
+  "sender": { "role": "Senior Android Developer", "agent_id": "senior_developer" },
+  "recipient": { "role": "QA/Testing Engineer", "agent_id": "qa_testing_engineer" },
+  "feature_id": "FEAT-150",
+  "architect_handoff_ref": "HANDOFF-ARCH-DEV-FEAT-150",
+  "remediation_cycle": 0,
+  "implementation_manifest": { "module": ":monitorkit" },
+  "code_changes": [
+    { "file_path": "library/src/main/java/es/joshluq/monitorkit/sdk/MonitorKitManager.kt", "action": "MODIFIED", "language": "kotlin", "line_count": 600 },
+    { "file_path": "library/src/main/java/es/joshluq/monitorkit/sdk/sanitizer/UrlSanitizer.kt", "action": "MODIFIED", "language": "kotlin", "line_count": 230 },
+    { "file_path": "library/src/main/java/es/joshluq/monitorkit/data/provider/MonitorProvider.kt", "action": "MODIFIED", "language": "kotlin", "line_count": 130 },
+    { "file_path": "library/src/main/java/es/joshluq/monitorkit/data/datasource/MonitorDataSourceImpl.kt", "action": "MODIFIED", "language": "kotlin", "line_count": 150 },
+    { "file_path": "library/src/main/java/es/joshluq/monitorkit/domain/model/NetworkTraceModels.kt", "action": "CREATED", "language": "kotlin", "line_count": 35 },
+    { "file_path": "library/src/main/java/es/joshluq/monitorkit/domain/model/ProviderDispatchMode.kt", "action": "CREATED", "language": "kotlin", "line_count": 15 },
+    { "file_path": "gradle.properties", "action": "MODIFIED", "language": "gradle", "line_count": 11 }
+  ],
+  "developer_test_summary": {
+    "unit_tests_run": 63,
+    "unit_tests_passed": 63,
+    "unit_tests_failed": 0,
+    "test_frameworks_used": ["junit4", "mockk", "kotlinx-coroutines-test"],
+    "test_files": [
+      "library/src/test/java/es/joshluq/monitorkit/sdk/MonitorKitManagerTest.kt",
+      "library/src/test/java/es/joshluq/monitorkit/sdk/sanitizer/UrlSanitizerTest.kt",
+      "library/src/test/java/es/joshluq/monitorkit/data/datasource/MonitorDataSourceImplTest.kt",
+      "library/src/test/java/es/joshluq/monitorkit/data/repository/MonitorRepositoryImplTest.kt"
+    ]
+  },
+  "lint_and_sanity": { "compilation_clean": true, "ktlint_clean": true, "detekt_clean": false },
+  "security_review": {
+    "status": "PASS",
+    "reviewer": "security-code-reviewer",
+    "findings_count": 5,
+    "summary": "5 findings (1 HIGH, 3 MEDIUM, 1 LOW) remediated with regression tests: leading-slash pattern match, userinfo stripping, hex-only UUID redaction, Mutex-serialized FIFO, bounded active span maps."
+  }
+}

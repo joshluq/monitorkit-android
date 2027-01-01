@@ -1,0 +1,135 @@
+{
+  "handoff_id": "HANDOFF-PO-ARCH-FEAT-150",
+  "schema_version": "1.0.0",
+  "timestamp": "2027-01-01T21:12:00Z",
+  "sender": {
+    "role": "Product Owner",
+    "agent_id": "product_owner"
+  },
+  "recipient": {
+    "role": "Mobile Software Architect",
+    "agent_id": "software_architect"
+  },
+  "feature_id": "FEAT-150",
+  "feature_title": "MonitorKit 1.5.0 Live Spans, FIFO Scope, Monotonic Clock and RFC-3986 UrlSanitizer",
+  "prd_path": "openspec/changes/FEAT-150/proposal.md",
+  "user_stories": [
+    {
+      "story_id": "US-01",
+      "role": "Android SDK consumer developer",
+      "want": "to register live-span providers (Firebase Performance, Sentry, OpenTelemetry) alongside post-hoc providers (Logcat, REST) simultaneously",
+      "so_that": "live spans record accurate real-time durations while post-hoc providers continue receiving calculated PerformanceMetric payloads without global exclusivity"
+    },
+    {
+      "story_id": "US-02",
+      "role": "Android infrastructure developer",
+      "want": "dedicated start/stop/cancel lifecycles for concurrent HTTP network calls and screen loads with RFC-3986 compliant URL sanitization and monotonic timing",
+      "so_that": "HTTP metrics never fail URI validation, leak query PII, suffer NTP clock skew, or lose causal start-before-stop ordering"
+    }
+  ],
+  "functional_requirements": [
+    {
+      "fr_id": "FR-01",
+      "title": "Declarative Per-Provider Live Span Capability",
+      "statement": "MonitorProvider shall expose supportsLiveSpans: Boolean defaulting to false, routing live span callbacks exclusively to live providers and post-hoc metrics exclusively to non-live providers."
+    },
+    {
+      "fr_id": "FR-02",
+      "title": "Typed Network Request Span Lifecycle",
+      "statement": "MonitorKitManager and MonitorProvider shall support startNetworkRequest/stopNetworkRequest/cancelNetworkRequest with unique requestId correlation, pre-sanitized URL, routePattern, and nullable statusCode."
+    },
+    {
+      "fr_id": "FR-03",
+      "title": "ScreenLoad Start/Stop/Cancel Lifecycle",
+      "statement": "MonitorKitManager shall expose startScreenLoad, stopScreenLoad, and cancelScreenLoad delegating screen_load_<screenName> traces to live providers and PerformanceMetric.ScreenLoad to post-hoc providers."
+    },
+    {
+      "fr_id": "FR-04",
+      "title": "Strict FIFO Execution and Synchronous Builder Bootstrap",
+      "statement": "MonitorKitManager shall execute operations on Dispatchers.IO.limitedParallelism(1) and register initial Builder providers synchronously during build()."
+    },
+    {
+      "fr_id": "FR-05",
+      "title": "RFC-3986 Safe URL Sanitizer with Query and Fragment Stripping",
+      "statement": "UrlSanitizer shall strip query and fragment components, preserve scheme://authority, replace dynamic segments with _uuid_, _id_, or _param_, and expose matchedPattern."
+    },
+    {
+      "fr_id": "FR-06",
+      "title": "Monotonic Clock Measurement and Backward Compatibility",
+      "statement": "MonitorKitManager shall measure all internal durations via injectable kotlin.time.TimeSource defaulting to TimeSource.Monotonic and mark setUseNativeTracing as @Deprecated while preserving legacy behavior."
+    }
+  ],
+  "acceptance_criteria": [
+    {
+      "ac_id": "AC-01",
+      "scenario": "Simultaneous Live and Post-Hoc Trace Routing",
+      "given": "a MonitorKitManager with a live provider (supportsLiveSpans = true) and a post-hoc provider (supportsLiveSpans = false)",
+      "when": "startTrace and stopTrace are called across a 120ms monotonic interval with initial and final properties",
+      "then": "the live provider receives startTrace and stopTrace with merged properties and no trackMetric call, while the post-hoc provider receives only trackMetric(PerformanceMetric.Trace) with durationMs = 120"
+    },
+    {
+      "ac_id": "AC-02",
+      "scenario": "Concurrent Network Requests with Unique requestId and Nullable HTTP Status",
+      "given": "live and post-hoc providers registered in MonitorKitManager",
+      "when": "two concurrent startNetworkRequest calls to the same URL finish with statusCode = 200 (180ms) and statusCode = null with errorType = IOException (45ms)",
+      "then": "distinct requestIds correlate NetworkTraceStart and NetworkTraceStop on the live provider (preserving statusCode = null) while the post-hoc provider receives PerformanceMetric.Network with statusCodes 200 and 0"
+    },
+    {
+      "ac_id": "AC-03",
+      "scenario": "Clean Cancellation of Active Traces, Network Requests, and ScreenLoads",
+      "given": "in-flight operations started with startTrace, startNetworkRequest, and startScreenLoad",
+      "when": "cancelTrace, cancelNetworkRequest, and cancelScreenLoad are invoked followed by subsequent stop calls",
+      "then": "live providers receive the corresponding cancel callback and neither live nor post-hoc providers receive stop callbacks or trackMetric emissions"
+    },
+    {
+      "ac_id": "AC-04",
+      "scenario": "Hybrid ScreenLoad Lifecycle",
+      "given": "live and post-hoc providers registered in MonitorKitManager",
+      "when": "startScreenLoad('HomeScreen') is followed 95ms later by stopScreenLoad('HomeScreen')",
+      "then": "the live provider receives startTrace('screen_load_HomeScreen') and stopTrace('screen_load_HomeScreen') and the post-hoc provider receives PerformanceMetric.ScreenLoad('HomeScreen', 95)"
+    },
+    {
+      "ac_id": "AC-05",
+      "scenario": "Synchronous Initial Provider Registration and Strict FIFO Ordering",
+      "given": "a MonitorKitManager created via Builder().addProvider(provider).build()",
+      "when": "setAttribute and sub-millisecond startTrace/stopTrace pairs are invoked immediately after build()",
+      "then": "the provider receives setAttribute without race loss and processes every start callback strictly before its corresponding stop callback"
+    },
+    {
+      "ac_id": "AC-06",
+      "scenario": "RFC-3986 URL Sanitization, Host Preservation, and Query/Fragment Purging",
+      "given": "UrlSanitizer configured with wildcard patterns '**/functions/v1/api/stations/**' and '**/users/*/profile'",
+      "when": "full HTTPS URLs containing numeric IDs, UUIDs, string params, query tokens, and fragments are sanitized",
+      "then": "scheme://authority is preserved intact, query and fragment are stripped, dynamic path segments are replaced with _id_, _uuid_, or _param_, and matchedPattern returns the matched pattern"
+    },
+    {
+      "ac_id": "AC-07",
+      "scenario": "Deterministic Monotonic TimeSource Duration Measurement",
+      "given": "a MonitorKitManager constructed with kotlin.time.TestTimeSource",
+      "when": "TestTimeSource is advanced programmatically without Thread.sleep",
+      "then": "Trace, Network, and ScreenLoad durations match the exact monotonic elapsed milliseconds"
+    },
+    {
+      "ac_id": "AC-08",
+      "scenario": "Backward Compatibility with Deprecated setUseNativeTracing(true)",
+      "given": "a legacy consumer calling setUseNativeTracing(true) with default providers (supportsLiveSpans = false)",
+      "when": "startTrace, stopTrace, and cancelTrace are invoked",
+      "then": "MonitorKitManager delegates trace lifecycle calls to providers preserving 1.4.0 behavior"
+    }
+  ],
+  "non_functional_requirements": {
+    "min_sdk": 24,
+    "target_sdk": 35,
+    "offline_supported": true,
+    "accessibility_required": true,
+    "performance_budget_ms": 1
+  },
+  "telemetry": {
+    "model": "gemini-4-carbon",
+    "input_tokens": 1800,
+    "output_tokens": 600,
+    "cached_tokens": 3200,
+    "duration_seconds": 4.5,
+    "estimated_cost_usd": 0.005
+  }
+}

@@ -3,7 +3,10 @@ package es.joshluq.monitorkit.data.repository
 import es.joshluq.monitorkit.data.datasource.MonitorDataSource
 import es.joshluq.monitorkit.data.provider.MonitorProvider
 import es.joshluq.monitorkit.domain.model.MonitorEvent
+import es.joshluq.monitorkit.domain.model.NetworkTraceStart
+import es.joshluq.monitorkit.domain.model.NetworkTraceStop
 import es.joshluq.monitorkit.domain.model.PerformanceMetric
+import es.joshluq.monitorkit.domain.model.ProviderDispatchMode
 import es.joshluq.monitorkit.domain.repository.MonitorRepository
 
 /**
@@ -31,8 +34,9 @@ internal class MonitorRepositoryImpl(
     override suspend fun trackMetric(
         metric: PerformanceMetric,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        dataSource.trackMetric(metric, providerKey)
+        dataSource.trackMetric(metric, providerKey, dispatchMode)
     }
 
     override fun setAttribute(
@@ -68,22 +72,46 @@ internal class MonitorRepositoryImpl(
         traceKey: String,
         properties: Map<String, Any>?,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        dataSource.startTrace(traceKey, properties, providerKey)
+        dataSource.startTrace(traceKey, properties, providerKey, dispatchMode)
     }
 
     override suspend fun stopTrace(
         traceKey: String,
         properties: Map<String, Any>?,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        dataSource.stopTrace(traceKey, properties, providerKey)
+        dataSource.stopTrace(traceKey, properties, providerKey, dispatchMode)
     }
 
     override suspend fun cancelTrace(
         traceKey: String,
         providerKey: String?,
+        dispatchMode: ProviderDispatchMode,
     ) {
-        dataSource.cancelTrace(traceKey, providerKey)
+        dataSource.cancelTrace(traceKey, providerKey, dispatchMode)
+    }
+
+    override suspend fun startNetworkTrace(
+        trace: NetworkTraceStart,
+        providerKey: String?,
+    ) {
+        dataSource.startNetworkTrace(trace, providerKey)
+    }
+
+    override suspend fun stopNetworkTrace(
+        trace: NetworkTraceStop,
+        providerKey: String?,
+    ) {
+        dataSource.stopNetworkTrace(trace, providerKey)
+    }
+
+    override suspend fun cancelNetworkTrace(
+        requestId: String,
+        providerKey: String?,
+    ) {
+        dataSource.cancelNetworkTrace(requestId, providerKey)
     }
 }

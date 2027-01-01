@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HITL Review — FEAT-150</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
+    .card { max-width: 880px; margin: auto; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 24px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #f59e0b; color: #0f172a; font-weight: 700; font-size: 12px; }
+    pre { background: #0f172a; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+    code { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">STAGE 1 HITL GATE</span>
+    <h1>Change Review: FEAT-150</h1>
+    <p><strong>Stage 1 Architect Model:</strong> <code>Gemini Carbon (High)</code> |
+       <strong>Stage 2 Dev Model:</strong> <code>Gemini Helium (High)</code></p>
+    <h2>Acceptance Criteria (AC-xx)</h2>
+    <ul><li><code>## 5. Acceptance Criteria (AC-xx)</code></li><li><code>- **AC-01 (Coexistencia Live + Post-hoc en Traces)**: **Given** un `MonitorKitManager` con un provider `live` (`supportsLiveSpans = true`) y un provider `postHoc` (`supportsLiveSpans = false`), **When** se invoca `startTrace(&quot;sync&quot;, mapOf(&quot;a&quot; to 1))`, avanza el reloj monotónico 120 ms y se invoca `stopTrace(&quot;sync&quot;, mapOf(&quot;b&quot; to 2))`, **Then** el provider `live` recibe `startTrace` y `stopTrace` con propiedades combinadas y **no** recibe `trackMetric`, mientras que el provider `postHoc` recibe únicamente `trackMetric(PerformanceMetric.Trace(&quot;sync&quot;, 120L, mapOf(&quot;a&quot; to 1, &quot;b&quot; to 2)))`.</code></li><li><code>- **AC-02 (Ciclo de vida Network concurrente con `requestId` y fallo sin HTTP status)**: **Given** providers `live` y `postHoc` registrados, **When** se inician dos peticiones concurrentes al mismo endpoint con `startNetworkRequest` y una finaliza con `statusCode = 200` (180 ms) y la otra con `statusCode = null, errorType = &quot;IOException&quot;` (45 ms), **Then** cada petición genera un `requestId` único, `live` recibe `startNetworkTrace` y `stopNetworkTrace` correlacionados con `url` sanitizada, `routePattern` y `statusCode` (`200` y `null`), y `postHoc` recibe dos `PerformanceMetric.Network` con `statusCode` `200` y `0` y tiempos `180L` y `45L`.</code></li><li><code>- **AC-03 (Cancelación limpia de Traces, Network y ScreenLoad)**: **Given** operaciones activas iniciadas con `startTrace`, `startNetworkRequest` y `startScreenLoad`, **When** se invocan `cancelTrace`, `cancelNetworkRequest` y `cancelScreenLoad` seguidos de un intento de `stop*`, **Then** los providers `live` reciben la señal `cancel*` correspondiente y ningún provider (`live` ni `postHoc`) recibe `stop*` ni `trackMetric`.</code></li><li><code>- **AC-04 (Ciclo de vida ScreenLoad híbrido)**: **Given** providers `live` y `postHoc`, **When** se invoca `startScreenLoad(&quot;HomeScreen&quot;)`, avanza el reloj monotónico 95 ms y se invoca `stopScreenLoad(&quot;HomeScreen&quot;)`, **Then** `live` recibe `startTrace(&quot;screen_load_HomeScreen&quot;)` y `stopTrace(&quot;screen_load_HomeScreen&quot;)`, y `postHoc` recibe `trackMetric(PerformanceMetric.ScreenLoad(&quot;HomeScreen&quot;, 95L))`.</code></li><li><code>- **AC-05 (Registro inicial síncrono y cola FIFO sin carreras)**: **Given** un `MonitorKitManager` construido con `Builder().addProvider(provider).build()`, **When** inmediatamente después se llama a `setAttribute(&quot;user_id&quot;, &quot;u1&quot;)` y a pares `startTrace`/`stopTrace` de duración 0 ms en ráfaga, **Then** el provider ya está registrado antes de retornar `build()`, recibe `setAttribute` sin pérdida, y siempre procesa `startTrace` estrictamente antes que `stopTrace`.</code></li><li><code>- **AC-06 (Sanitización RFC-3986, preservación de host y purga de Query/Fragment)**: **Given** `UrlSanitizer` configurado con `listOf(&quot;**/functions/v1/api/stations/**&quot;, &quot;**/users/*/profile&quot;)`, **When** se sanitiza `&quot;https://xyz.supabase.co/functions/v1/api/stations/42?token=secret#top&quot;` y `&quot;https://api.example.com/users/uid_abc/profile?email=a@b.com&quot;`, **Then** `sanitizeDetailed` devuelve `sanitizedUrl = &quot;https://xyz.supabase.co/functions/v1/api/stations/_id_&quot;` con `matchedPattern = &quot;**/functions/v1/api/stations/**&quot;` en el primer caso, y `sanitizedUrl = &quot;https://api.example.com/users/_param_/profile&quot;` con `matchedPattern = &quot;**/users/*/profile&quot;` en el segundo, sin filtrar nunca query params ni fragments y redactando UUIDs como `_uuid_`.</code></li><li><code>- **AC-07 (Determinismo con `TimeSource` monotónico)**: **Given** un `MonitorKitManager` instanciado con `TestTimeSource`, **When** se avanza `testTimeSource` artificialmente sin `Thread.sleep`, **Then** las duraciones reportadas en `Trace`, `Network` y `ScreenLoad` coinciden exactamente en milisegundos con el avance del reloj monotónico.</code></li><li><code>- **AC-08 (Retrocompatibilidad con `setUseNativeTracing(true)` deprecado)**: **Given** un consumidor legacy que configura `setUseNativeTracing(true)` con providers cuyo `supportsLiveSpans` es `false` (por defecto), **When** ejecuta `startTrace` / `stopTrace` / `cancelTrace`, **Then** el SDK mantiene la delegación nativa legacy a los providers sin romper tests ni integraciones de `1.4.0`.</code></li></ul>
+    <h2>Proposal Summary</h2>
+    <pre># Change Proposal: MonitorKit 1.5.0 — Live Spans, FIFO Ordering, Monotonic Clock &amp; RFC-3986 URL Sanitizer
+**Change ID**: `FEAT-150`
+**Target Version**: `1.4.0` → `1.5.0`
+**Status**: Proposed
+**Created At**: 2027-01-01 22:10:00
+
+## 1. Intent &amp; Business Value
+En la integración de `MonitorKit 1.4.0` con consumidores de producción (`KmSafe`), las métricas de duración enviadas a SDKs basados en *spans* en tiempo real (como **Firebase Performance**, Sentry u OpenTelemetry) registran duraciones sub-milisegundo o caen en bloques `catch` de emergencia, mientras que la coexistencia con providers *post-hoc* (`LoggerMonitorProvider`, backends REST propios) resulta mutuamente excluyente.
+
+Esta evolución a **`MonitorKit 1.5.0`** resuelve las **5 causas raíz** detectadas en la auditoría técnica manteniendo **100% de retrocompatibilidad** de firmas con `MonitorProvider` y `PerformanceMetric`:
+1. **Capacidad declarativa por provider (`MonitorProvider.supportsLiveSpans`)**: Permite que providers *live-span* y *post-hoc* coexistan simultáneamente sin el bloqueo global de `useNativeTracing`.
+2. **Ciclo de vida tipado *Start / Stop / Cancel* para `Network` y `ScreenLoad`**: Introduce `NetworkTraceStart`, `NetworkTraceStop` con correlación única `requestId` y `statusCode: Int?` (soportando fallos de red sin HTTP response), además de `startScreenLoad` / `stopScreenLoad` / `cancelScreenLoad`.
+3. **Orden causal FIFO estricto y registro inicial síncrono**: Elimina condiciones de carrera entre `addProv</pre>
+    <h2>Design Summary</h2>
+    <pre># Architecture &amp; Technical Design: MonitorKit 1.5.0
+**Change ID**: `FEAT-150`
+**Target Module**: `:library` (`es.joshluq.monitorkit`)
+**Architectural Standards**: Clean Architecture (Domain / Data / SDK), Manual DI via `Builder`, Strict `internal` Encapsulation, Zero External Dependencies, KDocs 100%.
+
+---
+
+## 1. Architectural Decisions (ADR-FEAT-150)
+
+### 1.1 Per-Provider Live Span Capability (`supportsLiveSpans`)
+En lugar de un flag global excluyente en `MonitorKitManager`, cada implementación de `MonitorProvider` declara su naturaleza:
+- `supportsLiveSpans == true`: Recibe eventos de inicio, fin y cancelación en tiempo real (`startTrace`/`stopTrace`/`cancelTrace`, `startNetworkTrace`/`stopNetworkTrace`/`cancelNetworkTrace`).
+- `supportsLiveSpans == false` (valor por defecto): No requiere gestionar mapas concurrentes de spans; `MonitorKitManager` mide la duración con `TimeSource.Monotonic` y le entrega la métrica consolidada en `trackMetric(PerformanceMetric)`.
+- **Compatibilidad legacy (`@Deprecated setUseNativeTracing`)**: Si el consumidor invoca explícitamente `setUseNativeTracing(true)`, `MonitorKitManager` trata a todos los providers como *live* para operaciones `startTrace`/`stopTrace`/`cancelTrace`, preservando el comportamiento exacto de `1.4.0`.
+
+### 1.2 Causal Ordering (FIFO) &amp; Synchronous Bootstrap
+1. **FIFO Dispatcher**: `MonitorKitManager` recibe en su constructor interno `dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)` y construye `over</pre>
+    <p><strong>Approve Command:</strong> <code>python scripts/workflow.py approve FEAT-150</code></p>
+  </div>
+</body>
+</html>

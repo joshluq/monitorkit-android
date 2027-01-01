@@ -1,0 +1,24 @@
+{
+  "handoff_id": "HANDOFF-QA-VERDICT-FEAT-150",
+  "schema_version": "1.0.0",
+  "timestamp": "2027-01-01T22:15:00Z",
+  "sender": { "role": "QA/Testing Engineer", "agent_id": "qa_testing_engineer" },
+  "recipient": { "role": "Product Owner", "agent_id": "product_owner" },
+  "feature_id": "FEAT-150",
+  "dev_handoff_ref": "HANDOFF-DEV-QA-FEAT-150",
+  "verdict": "PASS",
+  "qa_report_path": "docs/qa/QA-REPORT-FEAT-150.md",
+  "remediation_cycle": 0,
+  "test_execution_summary": { "total_tests": 63, "passed": 63, "failed": 0, "skipped": 0, "coverage_percentage": 95.5 },
+  "acceptance_matrix": [
+    { "ac_id": "AC-01", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-01 and AC-07", "notes": "Live + post-hoc routing, no duplication" },
+    { "ac_id": "AC-02", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-02 and BR-04", "notes": "requestId correlation, nullable status" },
+    { "ac_id": "AC-03", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-03 and BR-03", "notes": "Cancel and unknown-ID no-ops" },
+    { "ac_id": "AC-04", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-04", "notes": "ScreenLoad hybrid, 95 ms" },
+    { "ac_id": "AC-05", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-05 and BR-02", "notes": "FIFO with suspending provider" },
+    { "ac_id": "AC-06", "verified": true, "verifying_test_case": "UrlSanitizerTest#AC-06", "notes": "RFC-3986, query/fragment/userinfo stripped" },
+    { "ac_id": "AC-07", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-01 and AC-07", "notes": "TestTimeSource deterministic" },
+    { "ac_id": "AC-08", "verified": true, "verifying_test_case": "MonitorKitManagerTest#AC-08", "notes": "Legacy native tracing preserved" }
+  ],
+  "issues": []
+}

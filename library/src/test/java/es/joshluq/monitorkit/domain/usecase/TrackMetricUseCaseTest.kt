@@ -1,6 +1,7 @@
 package es.joshluq.monitorkit.domain.usecase
 
 import es.joshluq.monitorkit.domain.model.PerformanceMetric
+import es.joshluq.monitorkit.domain.model.ProviderDispatchMode
 import es.joshluq.monitorkit.domain.model.ResourceType
 import es.joshluq.monitorkit.domain.repository.MonitorRepository
 import io.mockk.coEvery
@@ -16,30 +17,28 @@ class TrackMetricUseCaseTest {
     @Test
     fun `invoke should call repository trackMetric with Resource metric and emit NoneOutput`() =
         runTest {
-            // Given
             val metric = PerformanceMetric.Resource(ResourceType.CPU, 10.0, "%")
             val input = TrackMetricInput(metric)
-            coEvery { repository.trackMetric(any(), any()) } returns Unit
+            coEvery { repository.trackMetric(any(), any(), any()) } returns Unit
 
-            // When
             useCase(input)
 
-            // Then
-            coVerify(exactly = 1) { repository.trackMetric(metric, null) }
+            coVerify(exactly = 1) {
+                repository.trackMetric(metric, null, ProviderDispatchMode.ALL)
+            }
         }
 
     @Test
-    fun `invoke should call repository trackMetric with Trace metric and emit NoneOutput`() =
+    fun `invoke should call repository trackMetric with Trace metric and POST_HOC_ONLY mode`() =
         runTest {
-            // Given
             val metric = PerformanceMetric.Trace("login_process", 1500L, mapOf("user_type" to "admin"))
-            val input = TrackMetricInput(metric)
-            coEvery { repository.trackMetric(any(), any()) } returns Unit
+            val input = TrackMetricInput(metric, "logger", ProviderDispatchMode.POST_HOC_ONLY)
+            coEvery { repository.trackMetric(any(), any(), any()) } returns Unit
 
-            // When
             useCase(input)
 
-            // Then
-            coVerify(exactly = 1) { repository.trackMetric(metric, null) }
+            coVerify(exactly = 1) {
+                repository.trackMetric(metric, "logger", ProviderDispatchMode.POST_HOC_ONLY)
+            }
         }
 }
