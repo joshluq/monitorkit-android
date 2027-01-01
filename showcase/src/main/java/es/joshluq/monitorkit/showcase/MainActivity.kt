@@ -137,10 +137,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 isProviderActive = !isProviderActive
                             },
-                            onToggleNativeTracing = {
-                                isNativeTracing = !isNativeTracing
-                                monitorkitManager.setUseNativeTracing(isNativeTracing)
-                            }
+                            onToggleNativeTracing = {}
                         )
 
                         MetricConsoleView(

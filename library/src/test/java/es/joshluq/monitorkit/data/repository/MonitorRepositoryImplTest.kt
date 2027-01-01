@@ -3,7 +3,10 @@ package es.joshluq.monitorkit.data.repository
 import es.joshluq.monitorkit.data.datasource.MonitorDataSource
 import es.joshluq.monitorkit.data.provider.MonitorProvider
 import es.joshluq.monitorkit.domain.model.MonitorEvent
+import es.joshluq.monitorkit.domain.model.NetworkTraceStart
+import es.joshluq.monitorkit.domain.model.NetworkTraceStop
 import es.joshluq.monitorkit.domain.model.PerformanceMetric
+import es.joshluq.monitorkit.domain.model.ProviderDispatchMode
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -13,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 
+@Suppress("TooManyFunctions")
 class MonitorRepositoryImplTest {
     private lateinit var repository: MonitorRepositoryImpl
     private val dataSource = mockk<MonitorDataSource>()
@@ -39,148 +43,118 @@ class MonitorRepositoryImplTest {
     }
 
     @Test
-    fun `trackEvent with provider key should delegate to dataSource`() =
+    fun `trackEvent with and without provider key should delegate to dataSource`() =
         runTest {
             val event = MonitorEvent("test")
-            val key = "key"
             coEvery { dataSource.trackEvent(any(), any()) } returns Unit
-            repository.trackEvent(event, key)
-            coVerify(exactly = 1) { dataSource.trackEvent(event, key) }
-        }
 
-    @Test
-    fun `trackEvent without provider key should delegate to dataSource with null`() =
-        runTest {
-            val event = MonitorEvent("test")
-            coEvery { dataSource.trackEvent(any(), any()) } returns Unit
+            repository.trackEvent(event, "key")
             repository.trackEvent(event)
+
+            coVerify(exactly = 1) { dataSource.trackEvent(event, "key") }
             coVerify(exactly = 1) { dataSource.trackEvent(event, null) }
         }
 
     @Test
-    fun `trackMetric with provider key should delegate to dataSource`() =
+    fun `trackMetric should delegate metric providerKey and dispatchMode to dataSource`() =
         runTest {
             val metric = PerformanceMetric.ScreenLoad("login", 100L)
-            val key = "key"
-            coEvery { dataSource.trackMetric(any(), any()) } returns Unit
-            repository.trackMetric(metric, key)
-            coVerify(exactly = 1) { dataSource.trackMetric(metric, key) }
-        }
+            coEvery { dataSource.trackMetric(any(), any(), any()) } returns Unit
 
-    @Test
-    fun `trackMetric without provider key should delegate to dataSource with null`() =
-        runTest {
-            val metric = PerformanceMetric.ScreenLoad("login", 100L)
-            coEvery { dataSource.trackMetric(any(), any()) } returns Unit
+            repository.trackMetric(metric, "key", ProviderDispatchMode.POST_HOC_ONLY)
             repository.trackMetric(metric)
-            coVerify(exactly = 1) { dataSource.trackMetric(metric, null) }
+
+            coVerify(exactly = 1) {
+                dataSource.trackMetric(metric, "key", ProviderDispatchMode.POST_HOC_ONLY)
+            }
+            coVerify(exactly = 1) {
+                dataSource.trackMetric(metric, null, ProviderDispatchMode.ALL)
+            }
         }
 
     @Test
-    fun `setAttribute with provider key should delegate to dataSource`() {
+    fun `setAttribute and setAttributes should delegate to dataSource`() {
+        val attrs = mapOf("a" to "1")
         every { dataSource.setAttribute(any(), any(), any()) } returns Unit
+        every { dataSource.setAttributes(any(), any()) } returns Unit
+
         repository.setAttribute("k", "v", "key")
-        verify(exactly = 1) { dataSource.setAttribute("k", "v", "key") }
-    }
-
-    @Test
-    fun `setAttribute without provider key should delegate to dataSource with null`() {
-        every { dataSource.setAttribute(any(), any(), any()) } returns Unit
         repository.setAttribute("k", "v")
-        verify(exactly = 1) { dataSource.setAttribute("k", "v", null) }
-    }
-
-    @Test
-    fun `setAttributes with provider key should delegate to dataSource`() {
-        val attrs = mapOf("a" to "1")
-        every { dataSource.setAttributes(any(), any()) } returns Unit
         repository.setAttributes(attrs, "key")
-        verify(exactly = 1) { dataSource.setAttributes(attrs, "key") }
-    }
-
-    @Test
-    fun `setAttributes without provider key should delegate to dataSource with null`() {
-        val attrs = mapOf("a" to "1")
-        every { dataSource.setAttributes(any(), any()) } returns Unit
         repository.setAttributes(attrs)
+
+        verify(exactly = 1) { dataSource.setAttribute("k", "v", "key") }
+        verify(exactly = 1) { dataSource.setAttribute("k", "v", null) }
+        verify(exactly = 1) { dataSource.setAttributes(attrs, "key") }
         verify(exactly = 1) { dataSource.setAttributes(attrs, null) }
     }
 
     @Test
-    fun `removeAttribute with provider key should delegate to dataSource`() {
+    fun `removeAttribute and removeAttributes should delegate to dataSource`() {
+        val keys = listOf("a")
         every { dataSource.removeAttribute(any(), any()) } returns Unit
+        every { dataSource.removeAttributes(any(), any()) } returns Unit
+
         repository.removeAttribute("k", "key")
-        verify(exactly = 1) { dataSource.removeAttribute("k", "key") }
-    }
-
-    @Test
-    fun `removeAttribute without provider key should delegate to dataSource with null`() {
-        every { dataSource.removeAttribute(any(), any()) } returns Unit
         repository.removeAttribute("k")
-        verify(exactly = 1) { dataSource.removeAttribute("k", null) }
-    }
-
-    @Test
-    fun `removeAttributes with provider key should delegate to dataSource`() {
-        val keys = listOf("a")
-        every { dataSource.removeAttributes(any(), any()) } returns Unit
         repository.removeAttributes(keys, "key")
-        verify(exactly = 1) { dataSource.removeAttributes(keys, "key") }
-    }
-
-    @Test
-    fun `removeAttributes without provider key should delegate to dataSource with null`() {
-        val keys = listOf("a")
-        every { dataSource.removeAttributes(any(), any()) } returns Unit
         repository.removeAttributes(keys)
+
+        verify(exactly = 1) { dataSource.removeAttribute("k", "key") }
+        verify(exactly = 1) { dataSource.removeAttribute("k", null) }
+        verify(exactly = 1) { dataSource.removeAttributes(keys, "key") }
         verify(exactly = 1) { dataSource.removeAttributes(keys, null) }
     }
 
     @Test
-    fun `startTrace with provider key should delegate to dataSource`() =
+    fun `startTrace stopTrace and cancelTrace should delegate with dispatchMode`() =
         runTest {
-            coEvery { dataSource.startTrace(any(), any(), any()) } returns Unit
-            repository.startTrace("t", null, "key")
-            coVerify(exactly = 1) { dataSource.startTrace("t", null, "key") }
-        }
+            coEvery { dataSource.startTrace(any(), any(), any(), any()) } returns Unit
+            coEvery { dataSource.stopTrace(any(), any(), any(), any()) } returns Unit
+            coEvery { dataSource.cancelTrace(any(), any(), any()) } returns Unit
 
-    @Test
-    fun `startTrace without provider key should delegate to dataSource with null`() =
-        runTest {
-            coEvery { dataSource.startTrace(any(), any(), any()) } returns Unit
+            repository.startTrace("t", null, "key", ProviderDispatchMode.LIVE_SPANS_ONLY)
             repository.startTrace("t")
-            coVerify(exactly = 1) { dataSource.startTrace("t", null, null) }
-        }
-
-    @Test
-    fun `stopTrace with provider key should delegate to dataSource`() =
-        runTest {
-            coEvery { dataSource.stopTrace(any(), any(), any()) } returns Unit
-            repository.stopTrace("t", null, "key")
-            coVerify(exactly = 1) { dataSource.stopTrace("t", null, "key") }
-        }
-
-    @Test
-    fun `stopTrace without provider key should delegate to dataSource with null`() =
-        runTest {
-            coEvery { dataSource.stopTrace(any(), any(), any()) } returns Unit
+            repository.stopTrace("t", null, "key", ProviderDispatchMode.LIVE_SPANS_ONLY)
             repository.stopTrace("t")
-            coVerify(exactly = 1) { dataSource.stopTrace("t", null, null) }
-        }
-
-    @Test
-    fun `cancelTrace with provider key should delegate to dataSource`() =
-        runTest {
-            coEvery { dataSource.cancelTrace(any(), any()) } returns Unit
-            repository.cancelTrace("t", "key")
-            coVerify(exactly = 1) { dataSource.cancelTrace("t", "key") }
-        }
-
-    @Test
-    fun `cancelTrace without provider key should delegate to dataSource with null`() =
-        runTest {
-            coEvery { dataSource.cancelTrace(any(), any()) } returns Unit
+            repository.cancelTrace("t", "key", ProviderDispatchMode.LIVE_SPANS_ONLY)
             repository.cancelTrace("t")
-            coVerify(exactly = 1) { dataSource.cancelTrace("t", null) }
+
+            coVerify(exactly = 1) {
+                dataSource.startTrace("t", null, "key", ProviderDispatchMode.LIVE_SPANS_ONLY)
+            }
+            coVerify(exactly = 1) { dataSource.startTrace("t", null, null, ProviderDispatchMode.ALL) }
+            coVerify(exactly = 1) {
+                dataSource.stopTrace("t", null, "key", ProviderDispatchMode.LIVE_SPANS_ONLY)
+            }
+            coVerify(exactly = 1) { dataSource.stopTrace("t", null, null, ProviderDispatchMode.ALL) }
+            coVerify(exactly = 1) {
+                dataSource.cancelTrace("t", "key", ProviderDispatchMode.LIVE_SPANS_ONLY)
+            }
+            coVerify(exactly = 1) { dataSource.cancelTrace("t", null, ProviderDispatchMode.ALL) }
+        }
+
+    @Test
+    fun `startNetworkTrace stopNetworkTrace and cancelNetworkTrace should delegate to dataSource`() =
+        runTest {
+            val start = NetworkTraceStart(requestId = "net_1", url = "https://example.com", method = "GET")
+            val stop = NetworkTraceStop(requestId = "net_1", statusCode = 204)
+            coEvery { dataSource.startNetworkTrace(any(), any()) } returns Unit
+            coEvery { dataSource.stopNetworkTrace(any(), any()) } returns Unit
+            coEvery { dataSource.cancelNetworkTrace(any(), any()) } returns Unit
+
+            repository.startNetworkTrace(start, "firebase")
+            repository.startNetworkTrace(start)
+            repository.stopNetworkTrace(stop, "firebase")
+            repository.stopNetworkTrace(stop)
+            repository.cancelNetworkTrace("net_1", "firebase")
+            repository.cancelNetworkTrace("net_1")
+
+            coVerify(exactly = 1) { dataSource.startNetworkTrace(start, "firebase") }
+            coVerify(exactly = 1) { dataSource.startNetworkTrace(start, null) }
+            coVerify(exactly = 1) { dataSource.stopNetworkTrace(stop, "firebase") }
+            coVerify(exactly = 1) { dataSource.stopNetworkTrace(stop, null) }
+            coVerify(exactly = 1) { dataSource.cancelNetworkTrace("net_1", "firebase") }
+            coVerify(exactly = 1) { dataSource.cancelNetworkTrace("net_1", null) }
         }
 }

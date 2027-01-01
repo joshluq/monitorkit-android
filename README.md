@@ -2,34 +2,50 @@
 
 **"Data-driven decisions, not assumptions."**
 
-Monitorkit is a lightweight, zero-dependency Android library designed for real-time performance monitoring and system health tracking. It empowers developers to move beyond guesswork by providing precise metrics on resource consumption, network performance, screen responsiveness, custom process durations, UI jank, ANRs, and app start latency.
+Monitorkit is a lightweight, zero-dependency Android library for real-time performance monitoring and system health tracking. It provides precise metrics on resource consumption, network performance, screen responsiveness, custom process durations, UI jank, ANRs, and app start latency, and routes them to any number of pluggable providers (Firebase, Sentry, Datadog, logcat, custom REST...).
+
+> **Current version: `1.5.0`** — see [What's new in 1.5.0](#-whats-new-in-150) and the [migration notes](#-migrating-from-14x).
 
 ---
 
 ## 🚀 Key Features
 
-- **Zero Third-Party Dependencies in Core**: The `:monitorkit` library has zero external dependencies, remaining lightweight, secure, and fully agnostic of analytics or DI frameworks.
-- **ANR Watchdog**: Background daemon thread that monitors the Android main thread, automatically detecting UI freezes and capturing comprehensive stack traces.
-- **Jank & Frozen Frame Tracking**: Built-in support to record slow frames (>16ms) and frozen frames (>700ms) across app screens.
-- **App Start Latency**: Measure and report cold, warm, and hot application startup durations.
-- **Resource Monitoring**: Track CPU usage and Memory consumption.
-- **Custom Tracing**: Measure process durations using internal calculation or native SDK delegation.
-- **Network Insights & URL Sanitization**: Capture response latencies and status codes with built-in PII and ID masking (`*` and `**` wildcards, numeric and UUID redaction).
-- **Screen Loading**: Measure time-to-interactive for screens, activities, and composables.
-- **Custom Events & Global Attributes**: Enrich events with contextual metadata (User ID, Environment, App Version).
-- **Targeted Monitoring**: Route specific metrics or attributes to designated providers via `providerKey`.
-- **Dynamic Provider Management**: Add or remove monitoring providers at runtime in a thread-safe manner.
+- **Zero Third-Party Dependencies in Core**: The `:monitorkit` library is fully agnostic of analytics or DI frameworks.
+- **Hybrid Live Spans & Post-Hoc Metrics**: Each provider declares `supportsLiveSpans`. Real-time span SDKs (Firebase Performance, Sentry, OpenTelemetry) and post-hoc loggers coexist in the same manager without duplicated telemetry.
+- **Correlated Network Lifecycle**: `startNetworkRequest` / `stopNetworkRequest` / `cancelNetworkRequest` with a unique `requestId` and a nullable `statusCode` for transport failures.
+- **Screen Load Lifecycle**: `startScreenLoad` / `stopScreenLoad` / `cancelScreenLoad`.
+- **RFC-3986 Safe URL Sanitization**: Keeps `scheme://host[:port]`, strips `userinfo@`, `?query` and `#fragment`, and redacts dynamic path segments (`_id_`, `_uuid_`, `_param_`).
+- **Monotonic Timing**: Durations are measured with `kotlin.time.TimeSource.Monotonic`, immune to NTP / timezone changes.
+- **Causal Ordering**: Operations run off the main thread in strict FIFO order, so a `stop*` can never overtake its `start*`.
+- **ANR Watchdog**: Background daemon that detects main-thread freezes and captures stack traces.
+- **Jank & App Start**: Record slow/frozen frames and cold/warm/hot startup durations.
+- **Custom Events & Global Attributes**: Enrich telemetry with contextual metadata.
+- **Targeted Monitoring & Dynamic Providers**: Route any operation to one provider via `providerKey`; add/remove providers at runtime.
+
+---
+
+## 🆕 What's new in 1.5.0
+
+| Area | Change |
+|---|---|
+| `MonitorProvider` | New `val supportsLiveSpans: Boolean` (default `false`) and default no-op `startNetworkTrace` / `stopNetworkTrace` / `cancelNetworkTrace`. |
+| `MonitorKitManager` | New `startNetworkRequest`, `stopNetworkRequest`, `cancelNetworkRequest`, `startScreenLoad`, `stopScreenLoad`, `cancelScreenLoad`. |
+| Routing | Live providers get start/stop/cancel callbacks; post-hoc providers get the computed `PerformanceMetric` in `trackMetric`. Never both. |
+| Models | New public `NetworkTraceStart` and `NetworkTraceStop`. |
+| `UrlSanitizer` | Produces valid URLs (no more raw `*`/pattern output), never leaks query, fragment or credentials. |
+| Concurrency | FIFO serialized dispatch; `Builder.build()` registers initial providers synchronously. |
+| Deprecation | `setUseNativeTracing(Boolean)` is `@Deprecated` (still works). |
 
 ---
 
 ## 🏗 Architecture
 
-Monitorkit adheres strictly to **Clean Architecture** principles to guarantee modularity, testability, and decoupling.
+Monitorkit follows **Clean Architecture**.
 
 ```mermaid
 graph TD
     subgraph "Presentation Layer (SDK)"
-        M[MonitorkitManager]
+        M[MonitorKitManager]
         S[UrlSanitizer]
         W[AnrWatchdog]
     end
@@ -37,7 +53,7 @@ graph TD
     subgraph "Domain Layer"
         UC[UseCases]
         R[Repository Interface]
-        MOD[PerformanceMetric / MonitorEvent]
+        MOD[PerformanceMetric / MonitorEvent / NetworkTraceStart / NetworkTraceStop]
     end
 
     subgraph "Data Layer"
@@ -62,68 +78,111 @@ graph TD
     ImplP --> ExtLib
 ```
 
+### Live vs post-hoc routing
+
+```mermaid
+sequenceDiagram
+    participant App as App / Interceptor
+    participant MK as MonitorKitManager
+    participant Live as Live provider (supportsLiveSpans = true)
+    participant Post as Post-hoc provider (supportsLiveSpans = false)
+
+    App->>MK: startNetworkRequest(url, "GET")
+    MK-->>App: requestId
+    MK->>Live: startNetworkTrace(NetworkTraceStart)
+    App->>MK: stopNetworkRequest(requestId, 200)
+    MK->>Live: stopNetworkTrace(NetworkTraceStop)
+    MK->>Post: trackMetric(PerformanceMetric.Network)
+```
+
 ---
 
 ## 📦 Implementation Guide for Consumer Apps
 
 ### 1. Implement a `MonitorProvider`
 
-Consumer applications integrate third-party APMs (e.g., Firebase Performance, Sentry, Datadog, or custom analytics) by implementing the `MonitorProvider` interface.
+Only `key`, `trackEvent` and `trackMetric` are mandatory; everything else has a default no-op.
+
+**Post-hoc provider** (logger, REST backend). It receives computed durations in `trackMetric`:
+
+```kotlin
+class LoggerMonitorProvider : MonitorProvider {
+    override val key = "logger"
+    // supportsLiveSpans defaults to false
+
+    override suspend fun trackEvent(event: MonitorEvent) {
+        Log.d("Monitor", "Event ${event.name}: ${event.properties}")
+    }
+
+    override suspend fun trackMetric(metric: PerformanceMetric) {
+        when (metric) {
+            is PerformanceMetric.Network ->
+                Log.i("Monitor", "${metric.method} ${metric.url} -> ${metric.statusCode} in ${metric.responseTime}ms")
+            is PerformanceMetric.ScreenLoad ->
+                Log.i("Monitor", "Screen ${metric.screenName} loaded in ${metric.loadTime}ms")
+            is PerformanceMetric.Trace ->
+                Log.i("Monitor", "Trace ${metric.name}: ${metric.durationMs}ms ${metric.properties}")
+            is PerformanceMetric.Jank ->
+                Log.w("Monitor", "Jank on ${metric.screenName}: ${metric.durationMs}ms (frozen=${metric.isFrozen})")
+            is PerformanceMetric.Anr ->
+                Log.e("Monitor", "ANR ~${metric.durationMs}ms\n${metric.stackTrace}")
+            is PerformanceMetric.AppStart ->
+                Log.i("Monitor", "App start ${metric.processType}: ${metric.durationMs}ms")
+            is PerformanceMetric.Resource ->
+                Log.i("Monitor", "${metric.type}: ${metric.value}${metric.unit}")
+        }
+    }
+}
+```
+
+**Live-span provider** (Firebase Performance, Sentry...). It receives real start/stop callbacks and **does not** receive `Trace`, `Network` or `ScreenLoad` in `trackMetric`:
 
 ```kotlin
 class FirebaseMonitorProvider : MonitorProvider {
-    override val key: String = "firebase_provider"
+    override val key = "firebase"
+    override val supportsLiveSpans = true
 
-    override fun trackEvent(event: MonitorEvent) {
-        // Log custom analytics event
-        FirebaseAnalytics.getInstance(context).logEvent(event.name) {
-            event.attributes.forEach { (k, v) -> param(k, v) }
+    private val traces = ConcurrentHashMap<String, Trace>()
+    private val httpMetrics = ConcurrentHashMap<String, HttpMetric>()
+
+    override suspend fun startTrace(traceKey: String, properties: Map<String, Any>?) {
+        traces[traceKey] = FirebasePerformance.getInstance().newTrace(traceKey).apply { start() }
+    }
+
+    override suspend fun stopTrace(traceKey: String, properties: Map<String, Any>?) {
+        traces.remove(traceKey)?.stop()
+    }
+
+    override suspend fun cancelTrace(traceKey: String) {
+        traces.remove(traceKey) // Firebase has no cancel; drop the reference
+    }
+
+    override suspend fun startNetworkTrace(trace: NetworkTraceStart) {
+        // trace.url is a valid RFC-3986 URL, safe for newHttpMetric
+        httpMetrics[trace.requestId] =
+            FirebasePerformance.getInstance().newHttpMetric(trace.url, trace.method).apply { start() }
+    }
+
+    override suspend fun stopNetworkTrace(trace: NetworkTraceStop) {
+        httpMetrics.remove(trace.requestId)?.apply {
+            trace.statusCode?.let(::setHttpResponseCode) // null = transport failure
+            trace.errorType?.let { putAttribute("network_error", it) }
+            stop()
         }
     }
 
-    override fun trackMetric(metric: PerformanceMetric) {
-        when (metric) {
-            is PerformanceMetric.Jank -> {
-                // Report slow or frozen frames
-                Log.w("Performance", "Jank on ${metric.screenName}: ${metric.durationMs}ms (frozen: ${metric.isFrozen})")
-            }
-            is PerformanceMetric.Anr -> {
-                // Report Application Not Responding incident
-                Log.e("ANR", "Main thread blocked for ${metric.durationMs}ms:\n${metric.stackTrace}")
-            }
-            is PerformanceMetric.AppStart -> {
-                Log.i("Performance", "App start (${metric.processType}): ${metric.durationMs}ms")
-            }
-            is PerformanceMetric.Network -> {
-                // Metric URL is already sanitized by Monitorkit
-                Log.i("Performance", "Network: ${metric.method} ${metric.url} -> ${metric.statusCode} in ${metric.durationMs}ms")
-            }
-            is PerformanceMetric.ScreenLoad -> {
-                Log.i("Performance", "Screen Load: ${metric.screenName} took ${metric.durationMs}ms")
-            }
-            is PerformanceMetric.Resource -> {
-                Log.i("Performance", "Resource: CPU=${metric.cpuUsage}%, Mem=${metric.memoryUsage}B")
-            }
-            is PerformanceMetric.Trace -> {
-                Log.i("Performance", "Trace: ${metric.name} finished in ${metric.durationMs}ms")
-            }
-        }
+    override suspend fun cancelNetworkTrace(requestId: String) {
+        httpMetrics.remove(requestId)
+    }
+
+    override suspend fun trackEvent(event: MonitorEvent) { /* Analytics */ }
+
+    override suspend fun trackMetric(metric: PerformanceMetric) {
+        // Only Anr, Jank, Resource, AppStart arrive here for live providers
     }
 
     override fun setAttribute(key: String, value: String) {
         FirebaseCrashlytics.getInstance().setCustomKey(key, value)
-    }
-
-    override fun setAttributes(attributes: Map<String, String>) {
-        attributes.forEach { (k, v) -> setAttribute(k, v) }
-    }
-
-    override fun startTrace(name: String, attributes: Map<String, String>) {
-        // Optional: delegate to Firebase Performance Trace
-    }
-
-    override fun stopTrace(name: String, attributes: Map<String, String>) {
-        // Optional: stop Firebase Performance Trace
     }
 }
 ```
@@ -132,32 +191,30 @@ class FirebaseMonitorProvider : MonitorProvider {
 
 ### 2. Initialize `MonitorKitManager`
 
-Initialize the centralized manager in your `Application.onCreate` using the fluent `Builder` API:
-
 ```kotlin
 class MyApplication : Application() {
     companion object {
-        lateinit var monitorkit: MonitorkitManager
+        lateinit var monitorkit: MonitorKitManager
             private set
     }
 
     override fun onCreate() {
         super.onCreate()
 
-        monitorkit = MonitorkitManager.Builder()
+        monitorkit = MonitorKitManager.Builder()
+            // Providers are registered synchronously inside build()
             .addProvider(FirebaseMonitorProvider())
-            .addProvider(DebugLogMonitorProvider())
-            // Configure URL sanitization allowlist patterns (* for segment, ** for suffix)
+            .addProvider(LoggerMonitorProvider())
+            // Allowlist patterns (* = one segment, ** = any prefix/suffix)
             .configureUrlPatterns(listOf(
-                "api/v1/users/*/profile",
-                "api/v1/orders/**"
+                "**/api/v1/users/*/profile",
+                "**/api/v1/orders/**"
             ))
-            // Enable ANR Watchdog with a custom threshold (default: 5000ms)
+            // Enable ANR Watchdog (default threshold 5000ms)
             .enableAnrWatchdog(timeoutMs = 5000L)
-            .setUseNativeTracing(false)
             .build()
 
-        // Set global context for all providers
+        // Safe to call right away: initial providers are already registered
         monitorkit.setAttribute("environment", "production")
         monitorkit.setAttribute("app_version", BuildConfig.VERSION_NAME)
     }
@@ -168,10 +225,7 @@ class MyApplication : Application() {
 
 ### 3. ANR (Application Not Responding) Watchdog
 
-When enabled, the `AnrWatchdog` runs as a low-overhead background daemon thread (`Process.THREAD_PRIORITY_BACKGROUND`). It regularly pings the main thread handler:
-- If the main thread fails to respond within `timeoutMs`, the watchdog captures the main thread's current stack trace.
-- Dispatches a `PerformanceMetric.Anr(durationMs, stackTrace)` to all registered providers.
-- Can be stopped at any time (e.g., during testing or when the app enters deep background):
+When enabled, `AnrWatchdog` runs as a low-overhead background daemon thread. If the main thread does not respond within `timeoutMs`, it captures the main-thread stack trace and dispatches a `PerformanceMetric.Anr(durationMs, stackTrace)`.
 
 ```kotlin
 monitorkit.stopAnrWatchdog()
@@ -181,115 +235,128 @@ monitorkit.stopAnrWatchdog()
 
 ### 4. Tracking Jank and Slow Frames
 
-Record slow frames (e.g. integrated with AndroidX `JankStats` or `Window.OnFrameMetricsAvailableListener`):
-
 ```kotlin
-// Track a slow frame (e.g., frame took 32ms)
-monitorkit.trackJank(
-    screenName = "FeedScreen",
-    durationMs = 32L,
-    isFrozen = false
-)
-
-// Track a frozen frame (> 700ms)
-monitorkit.trackJank(
-    screenName = "CheckoutScreen",
-    durationMs = 780L,
-    isFrozen = true
-)
+monitorkit.trackJank(screenName = "FeedScreen", durationMs = 32L, isFrozen = false)
+monitorkit.trackJank(screenName = "CheckoutScreen", durationMs = 780L) // isFrozen defaults to >= 700ms
 ```
 
 ---
 
-### 5. App Startup Measurement (Cold / Warm / Hot)
-
-Track startup performance from application initialization to the first frame or interactive state:
+### 5. App Startup Measurement
 
 ```kotlin
-// Cold start: Application process launch to interactive UI
-val coldStartDuration = SystemClock.uptimeMillis() - appLaunchTime
-monitorkit.trackAppStart(processType = "cold", durationMs = coldStartDuration)
-
-// Warm / Hot start: Activity recreation or foreground transition
-monitorkit.trackAppStart(processType = "warm", durationMs = warmStartDuration)
+monitorkit.trackAppStart(processType = "COLD", durationMs = coldStartDuration)
+monitorkit.trackAppStart(processType = "WARM", durationMs = warmStartDuration)
 ```
 
 ---
 
 ### 6. Network Telemetry & URL Sanitization
 
-URLs tracked through `PerformanceMetric.Network` are automatically sanitized to strip sensitive path IDs or query parameters before reaching providers:
+Wrap the real HTTP call (e.g. in an OkHttp interceptor). `startNetworkRequest` returns a unique `requestId`, so concurrent calls to the same endpoint never collide.
 
 ```kotlin
-monitorkit.trackMetric(
-    PerformanceMetric.Network(
-        url = "https://api.example.com/v1/users/98765/details?token=secret123",
-        method = "GET",
-        statusCode = 200,
-        durationMs = 185L
-    )
+val requestId = monitorkit.startNetworkRequest(
+    url = "https://api.example.com/v1/users/98765/details?token=secret123",
+    method = "GET",
 )
-// Sanitized URL received by providers:
-// https://api.example.com/v1/users/*/details
+try {
+    val response = chain.proceed(request)
+    monitorkit.stopNetworkRequest(
+        requestId = requestId,
+        statusCode = response.code,
+        responsePayloadBytes = response.body?.contentLength(),
+        responseContentType = response.header("Content-Type"),
+    )
+    return response
+} catch (e: IOException) {
+    // statusCode = null: no HTTP response was received
+    monitorkit.stopNetworkRequest(requestId, statusCode = null, errorType = e::class.simpleName)
+    throw e
+}
+// If the call is aborted and should not be reported: monitorkit.cancelNetworkRequest(requestId)
 ```
+
+Sanitization rules (applied once, at `startNetworkRequest`):
+
+| Input | Output |
+|---|---|
+| `https://api.example.com/v1/users/98765/details?token=secret123#x` | `https://api.example.com/v1/users/_id_/details` |
+| `https://user:pw@api.example.com:8443/files/123e4567-e89b-12d3-a456-426614174000` | `https://api.example.com:8443/files/_uuid_` |
+| `https://api.example.com/users/uid_abc/profile` with pattern `**/users/*/profile` | `https://api.example.com/users/_param_/profile` (`routePattern = "**/users/*/profile"`) |
+
+What providers receive:
+- **Live providers**: `NetworkTraceStart` (sanitized `url`, `routePattern`, `method`, payload size) and `NetworkTraceStop` (nullable `statusCode`, `errorType`...).
+- **Post-hoc providers**: `PerformanceMetric.Network` with `responseTime` (ms); `statusCode = 0` when there was no HTTP response.
+
+You can still report an already-measured request with `monitorkit.trackMetric(PerformanceMetric.Network(...))`; its URL is sanitized too and it goes to all providers.
 
 ---
 
 ### 7. Custom Traces (Process Durations)
 
-Measure any asynchronous or multi-step workflow duration:
-
 ```kotlin
-// Start trace
-monitorkit.startTrace("checkout_flow", mapOf("cart_items" to "3"))
-
+monitorkit.startTrace("checkout_flow", mapOf("cart_items" to 3))
 // ... business operations ...
-
-// Stop trace (calculates duration and dispatches PerformanceMetric.Trace)
 monitorkit.stopTrace("checkout_flow", mapOf("payment_method" to "credit_card"))
+
+// Abort without reporting:
+monitorkit.cancelTrace("checkout_flow")
 ```
+
+- Live providers receive `startTrace` / `stopTrace` (stop carries the merged properties).
+- Post-hoc providers receive `PerformanceMetric.Trace(name, durationMs, properties)`.
+- Calling `stopTrace` / `stopNetworkRequest` / `stopScreenLoad` twice, or after a cancel, is a safe no-op.
 
 ---
 
-### 8. System Resources & Screen Load
+### 8. Screen Load & System Resources
 
 ```kotlin
-// Track screen load time
-monitorkit.trackMetric(PerformanceMetric.ScreenLoad("ProductDetailFragment", durationMs = 180L))
+monitorkit.startScreenLoad("ProductDetail")
+// ... screen becomes interactive ...
+monitorkit.stopScreenLoad("ProductDetail")   // or cancelScreenLoad("ProductDetail")
+```
 
-// Track device resource metrics
-monitorkit.trackMetric(PerformanceMetric.Resource(cpuUsage = 14.5, memoryUsage = 52_428_800L))
+Live providers receive the trace `screen_load_ProductDetail`; post-hoc providers receive `PerformanceMetric.ScreenLoad("ProductDetail", loadTime)`.
+
+```kotlin
+monitorkit.trackMetric(PerformanceMetric.Resource(ResourceType.CPU, value = 14.5, unit = "%"))
+monitorkit.trackMetric(PerformanceMetric.Resource(ResourceType.MEMORY, value = 50.0, unit = "MB"))
 ```
 
 ---
 
 ### 9. Targeted Monitoring & Dynamic Providers
 
-Target specific providers using `providerKey`:
-
 ```kotlin
-// Only send this debug metric to the local log provider
 monitorkit.trackEvent(
     name = "internal_debug_event",
-    attributes = mapOf("details" to "verbose"),
-    providerKey = "debug_log_provider"
+    properties = mapOf("details" to "verbose"),
+    providerKey = "logger",
 )
 
-// Dynamically add a provider at runtime
 monitorkit.addProvider(CustomAnalyticsProvider())
-
-// Remove a provider when no longer needed
 monitorkit.removeProvider("custom_analytics_provider")
 ```
 
 ---
 
+## 🔄 Migrating from 1.4.x
+
+Fully source-compatible: existing providers compile unchanged.
+
+- **`setUseNativeTracing(true/false)`** is deprecated. Instead, override `supportsLiveSpans = true` in the providers that need real start/stop callbacks. If you still call `setUseNativeTracing(true)`, traces are delegated to *all* providers exactly as in 1.4.x.
+- **Providers that relied on native tracing** (Firebase Performance, Sentry): set `supportsLiveSpans = true` and implement `startTrace`/`stopTrace` (and the new `startNetworkTrace`/`stopNetworkTrace`). They stop receiving `Trace`/`Network`/`ScreenLoad` in `trackMetric`.
+- **Logger/REST providers**: no change. They keep receiving every duration via `trackMetric`.
+- **Sanitized URLs changed format**: `*` is now `_id_` / `_uuid_` / `_param_`; query strings and fragments are always removed; a matched allowlist pattern is no longer returned as the URL but exposed as `NetworkTraceStart.routePattern`. Update any dashboards or filters that grouped by the old `*` form.
+- **Prefer** `startNetworkRequest`/`stopNetworkRequest` and `startScreenLoad`/`stopScreenLoad` over `trackMetric(Network/ScreenLoad)` so live providers get accurate real-time durations.
+
+---
+
 ## 🧪 Integration with FoundationKit
 
-When building your consumer application or testing suites, Monitorkit works seamlessly with **FoundationKit 2.0.0**:
-
-- **Real-time Network Awareness**: Observe connectivity with FoundationKit's `NetworkMonitor` before initiating heavy telemetry dispatching.
-- **Reliable Coroutine Testing**: Utilize `MainDispatcherRule` from `es.joshluq.kit:foundationkit-testing:2.0.0` in your unit tests:
+Monitorkit builds on **FoundationKit 2.1.0** (`foundationkit-core`). For tests use `MainDispatcherRule` from `es.joshluq.kit:foundationkit-testing`:
 
 ```kotlin
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -299,7 +366,7 @@ class MyTelemetryTest {
 
     @Test
     fun testTelemetryFlow() = runTest {
-        // Clean coroutine execution with StandardTestDispatcher
+        // Clean coroutine execution with a test dispatcher
     }
 }
 ```
@@ -308,35 +375,29 @@ class MyTelemetryTest {
 
 ## 📂 Project Structure
 
-- `:monitorkit`: The core library module.
-  - `sdk`: Public API (`MonitorKitManager`), ANR Watchdog, and URL Sanitizer.
-  - `domain`: UseCases, Repository interfaces, and Models (`PerformanceMetric`, `MonitorEvent`).
-  - `data`: Thread-safe `MonitorDataSource`, Repository implementation, and `MonitorProvider` contract.
-- `:showcase`: A reference application showcasing dynamic provider switching, ANR generation, jank simulation, real-time Compose metric console, and `NetworkMonitor` integration.
+- `:monitorkit` (`library/`): the core library module.
+  - `sdk`: public API (`MonitorKitManager`), ANR Watchdog, URL Sanitizer.
+  - `domain`: UseCases, Repository interfaces, models (`PerformanceMetric`, `MonitorEvent`, `NetworkTraceStart`, `NetworkTraceStop`).
+  - `data`: thread-safe `MonitorDataSource`, repository implementation, `MonitorProvider` contract.
+- `:showcase`: reference app with dynamic provider switching, ANR generation, jank simulation and a live metric console.
 
 ---
 
 ## 🗺️ Roadmap
 
-Planned features for future releases:
-
-1. **OkHttp / Ktor Automatic Interceptor (`:monitorkit-okhttp`)**:
-   - Automated HTTP telemetry capturing status codes, latencies, and payload sizes.
-   - Built-in integration with `UrlSanitizer`.
-2. **Offline Buffering & Dispatching**:
-   - In-memory ring buffer with persistent backing when disconnected.
-   - Automatic batch dispatching once connectivity returns.
-3. **Session Management & Breadcrumbs**:
-   - `session_id` lifecycle tracking and circular breadcrumb history attached to ANRs and errors.
+1. **OkHttp / Ktor Automatic Interceptor (`:monitorkit-okhttp`)** built on `startNetworkRequest` / `stopNetworkRequest`.
+2. **Offline Buffering & Dispatching** with a persistent ring buffer.
+3. **Session Management & Breadcrumbs** attached to ANRs and errors.
 
 ---
 
 ## 🛡️ Quality & Testing Standards
 
-- **KDocs**: 100% documentation coverage on public APIs and interfaces.
-- **Unit Testing**: Complete unit test suite with JUnit, MockK, and Coroutines Test.
-- **Formatting**: Strictly verified with Spotless / ktlint (`./gradlew spotlessCheck`).
-- **Thread Safety**: Backed by `CopyOnWriteArrayList` and `ConcurrentHashMap` for high-throughput concurrency.
+- **KDocs**: documentation on all public APIs.
+- **Unit Testing**: JUnit 4, MockK and Coroutines Test (63 tests, ~95% line coverage).
+- **Formatting**: Spotless / ktlint (`./gradlew spotlessCheck`).
+- **Static analysis**: Detekt (`./gradlew :monitorkit:detekt`, requires JDK 21+ toolchain in CI).
+- **Thread Safety**: `CopyOnWriteArrayList`, `ConcurrentHashMap` and a serialized FIFO dispatch queue.
 
 ---
 

@@ -1,0 +1,167 @@
+{
+  "handoff_id": "HANDOFF-ARCH-DEV-FEAT-150",
+  "schema_version": "1.0.0",
+  "timestamp": "2027-01-01T21:12:30Z",
+  "sender": {
+    "role": "Mobile Software Architect",
+    "agent_id": "software_architect"
+  },
+  "recipient": {
+    "role": "Senior Android Developer",
+    "agent_id": "senior_developer"
+  },
+  "feature_id": "FEAT-150",
+  "po_handoff_ref": "HANDOFF-PO-ARCH-FEAT-150",
+  "adr_path": "openspec/changes/FEAT-150/design.md",
+  "component_spec_path": "openspec/changes/FEAT-150/design.md",
+  "remediation_cycle": 0,
+  "architecture_pattern": "CLEAN_ARCHITECTURE",
+  "module_targets": [
+    ":library"
+  ],
+  "component_contracts": [
+    {
+      "component_name": "NetworkTraceDomainContracts",
+      "package_name": "es.joshluq.monitorkit.domain.model",
+      "layer": "DOMAIN",
+      "state_models": [
+        "NetworkTraceStart",
+        "NetworkTraceStop",
+        "ProviderDispatchMode"
+      ],
+      "action_events": [
+        "StartNetworkTraceInput",
+        "StopNetworkTraceInput",
+        "CancelNetworkTraceInput"
+      ],
+      "exposed_flows": []
+    },
+    {
+      "component_name": "MonitorProviderAndDataSource",
+      "package_name": "es.joshluq.monitorkit.data",
+      "layer": "DATA",
+      "state_models": [
+        "MonitorProvider.supportsLiveSpans"
+      ],
+      "action_events": [
+        "startNetworkTrace",
+        "stopNetworkTrace",
+        "cancelNetworkTrace"
+      ],
+      "exposed_flows": []
+    },
+    {
+      "component_name": "MonitorKitManagerAndUrlSanitizer",
+      "package_name": "es.joshluq.monitorkit.sdk",
+      "layer": "UI",
+      "state_models": [
+        "SanitizedUrlResult"
+      ],
+      "action_events": [
+        "startNetworkRequest",
+        "stopNetworkRequest",
+        "cancelNetworkRequest",
+        "startScreenLoad",
+        "stopScreenLoad",
+        "cancelScreenLoad"
+      ],
+      "exposed_flows": []
+    }
+  ],
+  "file_manifest_plan": [
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/model/NetworkTraceModels.kt",
+      "action": "CREATE",
+      "purpose": "Public NetworkTraceStart and NetworkTraceStop models with KDocs"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/model/ProviderDispatchMode.kt",
+      "action": "CREATE",
+      "purpose": "Internal routing enum (ALL, LIVE_SPANS_ONLY, POST_HOC_ONLY)"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/data/provider/MonitorProvider.kt",
+      "action": "MODIFY",
+      "purpose": "Add supportsLiveSpans property (default false) and default NetworkTrace methods"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/data/datasource/MonitorDataSource.kt",
+      "action": "MODIFY",
+      "purpose": "Add ProviderDispatchMode filtering and NetworkTrace dispatch methods"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/data/datasource/MonitorDataSourceImpl.kt",
+      "action": "MODIFY",
+      "purpose": "Implement CopyOnWriteArrayList filtering by supportsLiveSpans and providerKey"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/repository/MonitorRepository.kt",
+      "action": "MODIFY",
+      "purpose": "Expose ProviderDispatchMode and NetworkTrace repository operations"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/data/repository/MonitorRepositoryImpl.kt",
+      "action": "MODIFY",
+      "purpose": "Bridge MonitorRepository hybrid and NetworkTrace calls to MonitorDataSource"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/StartNetworkTraceUseCase.kt",
+      "action": "CREATE",
+      "purpose": "Internal UseCase for starting live network traces"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/StopNetworkTraceUseCase.kt",
+      "action": "CREATE",
+      "purpose": "Internal UseCase for stopping live network traces"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/CancelNetworkTraceUseCase.kt",
+      "action": "CREATE",
+      "purpose": "Internal UseCase for cancelling live network traces"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/TrackMetricUseCase.kt",
+      "action": "MODIFY",
+      "purpose": "Support optional ProviderDispatchMode in TrackMetricInput"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/StartTraceUseCase.kt",
+      "action": "MODIFY",
+      "purpose": "Support optional ProviderDispatchMode in StartTraceInput"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/StopTraceUseCase.kt",
+      "action": "MODIFY",
+      "purpose": "Support optional ProviderDispatchMode in StopTraceInput"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/domain/usecase/CancelTraceUseCase.kt",
+      "action": "MODIFY",
+      "purpose": "Support optional ProviderDispatchMode in CancelTraceInput"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/sdk/sanitizer/UrlSanitizer.kt",
+      "action": "MODIFY",
+      "purpose": "RFC-3986 safe sanitization preserving scheme://host, stripping query/fragment, and returning SanitizedUrlResult"
+    },
+    {
+      "target_path": "library/src/main/java/es/joshluq/monitorkit/sdk/MonitorKitManager.kt",
+      "action": "MODIFY",
+      "purpose": "FIFO limitedParallelism(1) scope, synchronous Builder registration, TimeSource.Monotonic, hybrid routing, and Network/ScreenLoad lifecycles"
+    },
+    {
+      "target_path": "gradle.properties",
+      "action": "MODIFY",
+      "purpose": "Bump libraryVersion from 1.4.0 to 1.5.0"
+    }
+  ],
+  "dependencies": [],
+  "telemetry": {
+    "model": "gemini-4-carbon",
+    "input_tokens": 3500,
+    "output_tokens": 1200,
+    "cached_tokens": 4800,
+    "duration_seconds": 5.2,
+    "estimated_cost_usd": 0.0095
+  }
+}
